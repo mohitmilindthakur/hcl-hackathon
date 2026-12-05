@@ -1,9 +1,12 @@
+import { useEffect, useState } from "react";
 import {
+  Alert,
   Box,
   Button,
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Stack,
   Table,
   TableBody,
@@ -14,43 +17,131 @@ import {
   Typography,
 } from "@mui/material";
 import { Link, useParams } from "react-router";
-import { accounts, transactions } from "../../data/accounts";
+import { useAuth } from "../../context/useAuth.js";
+import {
+  fetchDashboardSummary,
+  fetchDashboardTransactions,
+} from "../../services/authApi.js";
 
-function formatTransactionDate(daysAgo) {
-  const date = new Date();
-  date.setDate(date.getDate() - daysAgo);
+function formatCurrency(value, currency = "INR") {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+  }).format(value);
+}
 
+function formatTransactionDate(value) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
-  }).format(date);
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : "Unable to load account data.";
+}
+
+function LoadingIndicator({ label }) {
+  return (
+    <Box sx={{ display: "flex", justifyContent: "center", p: 3 }}>
+      <CircularProgress aria-label={label} />
+    </Box>
+  );
 }
 
 export default function AccountDetailsPage() {
   const { accountId } = useParams();
-  const account = accounts.find((item) => item.id === accountId);
+  const { tokens } = useAuth();
+  const accessToken = tokens?.accessToken;
+  const parsedAccountId = Number(accountId);
+  const validAccountId =
+    Number.isSafeInteger(parsedAccountId) && parsedAccountId > 0;
+  const [summary, setSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
+  const [transactions, setTransactions] = useState([]);
+  const [transactionsLoading, setTransactionsLoading] = useState(true);
+  const [transactionsError, setTransactionsError] = useState("");
 
-  if (!account) {
-    return (
-      <Stack spacing={2} alignItems="flex-start">
-        <Typography component="h2" variant="h5">
-          Account not found
-        </Typography>
-        <Button component={Link} to="/dashboard" variant="contained">
-          Back to dashboard
-        </Button>
-      </Stack>
-    );
-  }
+  useEffect(() => {
+    let active = true;
+    setSummaryLoading(true);
+    setSummaryError("");
 
-  const details = [
-    ["Account type", account.type],
-    ["Account number", account.number],
-    ["IFSC", account.ifsc],
-    ["Branch", account.branch],
-    ["Opened on", account.openedOn],
-  ];
+    fetchDashboardSummary(accessToken)
+      .then((data) => {
+        if (!Array.isArray(data.accounts)) {
+          throw new Error("Dashboard summary did not include account details.");
+        }
+        if (active) setSummary(data);
+      })
+      .catch((error) => {
+        if (active) setSummaryError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setSummaryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [accessToken]);
+
+  useEffect(() => {
+    let active = true;
+    setTransactions([]);
+    setTransactionsError("");
+
+    if (!validAccountId) {
+      setTransactionsError("Invalid account identifier.");
+      setTransactionsLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setTransactionsLoading(true);
+    fetchDashboardTransactions(accessToken, {
+      page: 1,
+      limit: 10,
+      accountId: parsedAccountId,
+    })
+      .then((data) => {
+        if (!Array.isArray(data.transactions)) {
+          throw new Error(
+            "Transaction response did not include a transaction list.",
+          );
+        }
+        if (active) setTransactions(data.transactions);
+      })
+      .catch((error) => {
+        if (active) setTransactionsError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setTransactionsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [accessToken, parsedAccountId, validAccountId]);
+
+  const account = summary?.accounts.find(
+    (item) => String(item.id) === accountId,
+  );
+
+  const details = account
+    ? [
+        ["Account type", account.accountType],
+        ["Account number", account.maskedAccountNumber],
+        ["IFSC", account.ifsc],
+        ["Branch", account.branch],
+        ["Opened on", account.openedOn],
+      ].filter(([, value]) => value)
+    : [];
 
   return (
     <Box sx={{ display: "grid", gap: 3 }}>
@@ -65,7 +156,7 @@ export default function AccountDetailsPage() {
             Account details
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            View your account information and recent activity
+            Account information and recent transactions
           </Typography>
         </Box>
         <Button component={Link} to="/dashboard" variant="outlined">
@@ -73,44 +164,59 @@ export default function AccountDetailsPage() {
         </Button>
       </Stack>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            justifyContent="space-between"
-            spacing={2}
-            sx={{ mb: 3 }}
-          >
-            <Box>
-              <Typography variant="h6">{account.name}</Typography>
-              <Typography variant="body2" color="text.secondary">
-                Available balance
-              </Typography>
-              <Typography variant="h5" color="primary">
-                {account.balance}
-              </Typography>
-            </Box>
-            <Chip label={account.status} color="success" size="small" />
-          </Stack>
-
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
-              gap: 2,
-            }}
-          >
-            {details.map(([label, value]) => (
-              <Box key={label}>
-                <Typography variant="caption" color="text.secondary">
-                  {label}
+      {summaryLoading ? (
+        <LoadingIndicator label="Loading account details" />
+      ) : summaryError ? (
+        <Alert severity="error">{summaryError}</Alert>
+      ) : !account ? (
+        <Alert severity="info">Account not found.</Alert>
+      ) : (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              spacing={2}
+              sx={{ mb: 3 }}
+            >
+              <Box>
+                <Typography variant="h6">{account.accountName}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Available balance
                 </Typography>
-                <Typography>{value}</Typography>
+                <Typography variant="h5" color="primary">
+                  {formatCurrency(
+                    account.availableBalance,
+                    account.currency,
+                  )}
+                </Typography>
               </Box>
-            ))}
-          </Box>
-        </CardContent>
-      </Card>
+              <Chip
+                label={account.status}
+                color={account.status === "Active" ? "success" : "default"}
+                size="small"
+              />
+            </Stack>
+
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" },
+                gap: 2,
+              }}
+            >
+              {details.map(([label, value]) => (
+                <Box key={label}>
+                  <Typography variant="caption" color="text.secondary">
+                    {label}
+                  </Typography>
+                  <Typography>{value}</Typography>
+                </Box>
+              ))}
+            </Box>
+          </CardContent>
+        </Card>
+      )}
 
       <Box component="section" aria-labelledby="transactions-heading">
         <Typography
@@ -121,30 +227,58 @@ export default function AccountDetailsPage() {
         >
           Last 10 transactions
         </Typography>
-        <TableContainer component={Card} variant="outlined">
-          <Table aria-label="Last 10 account transactions" sx={{ minWidth: 650 }}>
-            <TableHead>
-              <TableRow>
-                <TableCell>Date</TableCell>
-                <TableCell>Description</TableCell>
-                <TableCell>Reference</TableCell>
-                <TableCell>Type</TableCell>
-                <TableCell align="right">Amount</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {transactions.slice(0, 10).map((transaction) => (
-                <TableRow key={transaction.reference}>
-                  <TableCell>{formatTransactionDate(transaction.daysAgo)}</TableCell>
-                  <TableCell>{transaction.description}</TableCell>
-                  <TableCell>{transaction.reference}</TableCell>
-                  <TableCell>{transaction.type}</TableCell>
-                  <TableCell align="right">{transaction.amount}</TableCell>
+        {transactionsLoading ? (
+          <LoadingIndicator label="Loading transactions" />
+        ) : transactionsError ? (
+          <Alert severity="error">{transactionsError}</Alert>
+        ) : (
+          <TableContainer component={Card} variant="outlined">
+            <Table
+              aria-label="Last 10 account transactions"
+              sx={{ minWidth: 700 }}
+            >
+              <TableHead>
+                <TableRow>
+                  <TableCell>Date</TableCell>
+                  <TableCell>Description</TableCell>
+                  <TableCell>Reference</TableCell>
+                  <TableCell>Type</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell align="right">Amount</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+              </TableHead>
+              <TableBody>
+                {transactions.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6}>No transactions found.</TableCell>
+                  </TableRow>
+                ) : (
+                  transactions.map((transaction) => {
+                    const amount =
+                      transaction.type === "Debit"
+                        ? -Math.abs(transaction.amount)
+                        : Math.abs(transaction.amount);
+
+                    return (
+                      <TableRow key={transaction.id}>
+                        <TableCell>
+                          {formatTransactionDate(transaction.transactionDate)}
+                        </TableCell>
+                        <TableCell>{transaction.description}</TableCell>
+                        <TableCell>{transaction.referenceNumber}</TableCell>
+                        <TableCell>{transaction.type}</TableCell>
+                        <TableCell>{transaction.status}</TableCell>
+                        <TableCell align="right">
+                          {formatCurrency(amount, transaction.currency)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
       </Box>
     </Box>
   );
