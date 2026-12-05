@@ -14,6 +14,13 @@ export const navigation = [
     subtitle: "Accounts you pay often",
     icon: "people",
   },
+  {
+    to: "/transfer",
+    label: "Transfer",
+    title: "Transfer",
+    subtitle: "Move money between accounts",
+    icon: "transfers",
+  },
 ];
 
 export function findNavItem(pathname) {
