@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Box,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Paper,
   Stack,
   Table,
@@ -111,18 +115,6 @@ export default function TransferPage() {
         </Typography>
       </Box>
 
-      {receipt ? (
-        <Paper variant="outlined" sx={{ p: 2, maxWidth: 420 }}>
-          <Typography variant="subtitle2">Transfer completed</Typography>
-          <Typography variant="body2" sx={{ mt: 1 }}>
-            {formatInr(receipt.amount)} sent to {receipt.beneficiaryNickname}.
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Reference {receipt.referenceNumber}
-          </Typography>
-        </Paper>
-      ) : null}
-
       {challenge ? (
         <OtpScreen
           key={challenge.devOtp || challenge.challengeId}
@@ -199,6 +191,23 @@ export default function TransferPage() {
           </Table>
         </TableContainer>
       </Box>
+
+      <Dialog open={Boolean(receipt)} onClose={() => setReceipt(null)} fullWidth maxWidth="xs">
+        <DialogTitle>Transfer completed</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {receipt ? `${formatInr(receipt.amount)} sent to ${receipt.beneficiaryNickname}.` : ""}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {receipt ? `Reference ${receipt.referenceNumber}` : ""}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={() => setReceipt(null)}>
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

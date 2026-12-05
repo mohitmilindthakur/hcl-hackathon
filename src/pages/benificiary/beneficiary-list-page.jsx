@@ -18,6 +18,7 @@ import {
   Typography,
 } from "@mui/material";
 import { Link } from "react-router";
+import RevealAccountNumber from "../../components/RevealAccountNumber";
 import {
   deleteBeneficiary,
   fetchBeneficiaries,
@@ -160,7 +161,12 @@ export default function BeneficiaryListPage() {
               beneficiaries.map((beneficiary) => (
                 <TableRow key={beneficiary.id}>
                   <TableCell>{beneficiary.nickname}</TableCell>
-                  <TableCell>{maskAccount(beneficiary.accountNumber)}</TableCell>
+                  <TableCell>
+                    <RevealAccountNumber
+                      value={beneficiary.accountNumber}
+                      masked={maskAccount(beneficiary.accountNumber)}
+                    />
+                  </TableCell>
                   <TableCell>{beneficiary.bankName}</TableCell>
                   <TableCell>{beneficiary.ifsc}</TableCell>
                   <TableCell>{formatInr(beneficiary.transferLimit)}</TableCell>

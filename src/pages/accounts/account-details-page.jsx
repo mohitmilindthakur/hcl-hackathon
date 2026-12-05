@@ -15,6 +15,7 @@ import {
   Typography,
 } from "@mui/material";
 import { Link, useParams } from "react-router";
+import RevealAccountNumber from "../../components/RevealAccountNumber";
 import {
   fetchDashboardSummary,
   fetchDashboardTransactions,
@@ -140,7 +141,14 @@ export default function AccountDetailsPage() {
                 <Typography variant="caption" color="text.secondary">
                   {label}
                 </Typography>
-                <Typography>{value || "—"}</Typography>
+                {label === "Account number" ? (
+                  <RevealAccountNumber
+                    value={account.accountNumber}
+                    masked={account.maskedAccountNumber}
+                  />
+                ) : (
+                  <Typography>{value || "—"}</Typography>
+                )}
               </Box>
             ))}
           </Box>

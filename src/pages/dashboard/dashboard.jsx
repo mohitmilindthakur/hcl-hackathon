@@ -16,6 +16,7 @@ import {
   Typography,
 } from "@mui/material";
 import { Link } from "react-router";
+import RevealAccountNumber from "../../components/RevealAccountNumber";
 import {
   fetchDashboardSummary,
   fetchDashboardTransactions,
@@ -109,7 +110,12 @@ export function Dashboard() {
                       {account.accountType}
                     </Typography>
                   </TableCell>
-                  <TableCell>{account.maskedAccountNumber}</TableCell>
+                  <TableCell>
+                    <RevealAccountNumber
+                      value={account.accountNumber}
+                      masked={account.maskedAccountNumber}
+                    />
+                  </TableCell>
                   <TableCell>{formatInr(account.availableBalance)}</TableCell>
                   <TableCell>
                     <Chip
