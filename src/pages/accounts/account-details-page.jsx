@@ -151,7 +151,9 @@ export default function AccountDetailsPage() {
         alignItems={{ xs: "flex-start", sm: "center" }}
         spacing={1}
       >
-        <Box>
+        <Box  
+        justifyContent="space-between"
+        sx={{ width: "85%" }}>
           <Typography component="h2" variant="h5">
             Account details
           </Typography>
