@@ -90,6 +90,8 @@ export default function TransferPage() {
     setChallenge(next);
   }
 
+  const activeBeneficiaries = beneficiaries.filter((item) => item.status !== "Disabled");
+
   if (loading) {
     return <Typography>Loading transfer details…</Typography>;
   }
@@ -130,19 +132,25 @@ export default function TransferPage() {
           onResend={handleResend}
           onBack={() => setChallenge(null)}
         />
-      ) : beneficiaries.length === 0 ? (
+      ) : activeBeneficiaries.length === 0 ? (
         <Box>
           <Typography variant="body2" sx={{ mb: 2 }}>
-            Add a beneficiary before sending money.
+            {beneficiaries.length === 0
+              ? "Add a beneficiary before sending money."
+              : "Enable a beneficiary before sending money."}
           </Typography>
-          <Button component={Link} to="/benificiary/add" variant="contained">
-            Add beneficiary
+          <Button
+            component={Link}
+            to={beneficiaries.length === 0 ? "/benificiary/add" : "/benificiary"}
+            variant="contained"
+          >
+            {beneficiaries.length === 0 ? "Add beneficiary" : "View beneficiaries"}
           </Button>
         </Box>
       ) : (
         <TransferForm
           accounts={accounts}
-          beneficiaries={beneficiaries}
+          beneficiaries={activeBeneficiaries}
           onSubmit={handleSubmit}
           formError={formError}
           busy={busy}

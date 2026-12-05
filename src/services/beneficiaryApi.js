@@ -8,6 +8,11 @@ export const startBeneficiaryCreate = (body) => api.post("/beneficiaries", body)
 
 export const startBeneficiaryUpdate = (id, body) => api.patch(`/beneficiaries/${id}`, body);
 
+export const setBeneficiaryStatus = (id, status) =>
+  api.patch(`/beneficiaries/${id}/status`, { status });
+
+export const deleteBeneficiary = (id) => api.delete(`/beneficiaries/${id}`);
+
 export const verifyBeneficiaryOtp = (body) => api.post("/beneficiaries/otp/verify", body);
 
 export const resendBeneficiaryOtp = (challengeId) =>
