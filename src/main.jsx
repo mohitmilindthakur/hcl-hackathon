@@ -6,15 +6,43 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "./index.css";
 import theme from "./theme.js";
+import ProtectedRoute from "./components/auth/ProtectedRoute.jsx";
+import { AuthProvider } from "./context/AuthContext.jsx";
+import AuthLayout from "./layouts/AuthLayout.jsx";
 import DashboardLayout from "./layouts/Dashboard.jsx";
+import LoginPage from "./pages/auth/login-page.jsx";
+import RegisterPage from "./pages/auth/register-page.jsx";
 import AddBenificiaryPage from "./pages/benificiary/add-benificiary-page.jsx";
 
 const router = createBrowserRouter([
   {
-    element: <DashboardLayout />,
+    element: <AuthLayout />,
     children: [
-      { index: true, element: <Navigate to="/benificiary" replace /> },
-      { path: "/benificiary", element: <AddBenificiaryPage /> },
+      {
+        path: "/login",
+        element: <LoginPage />,
+      },
+      {
+        path: "/register",
+        element: <RegisterPage />,
+      },
+    ],
+  },
+  {
+    element: (
+      <ProtectedRoute>
+        <DashboardLayout />
+      </ProtectedRoute>
+    ),
+    children: [
+      {
+        path: "/",
+        element: <Navigate to="/benificiary" replace />,
+      },
+      {
+        path: "/benificiary",
+        element: <AddBenificiaryPage />,
+      },
     ],
   },
 ]);
@@ -23,7 +51,9 @@ createRoot(document.getElementById("root")).render(
   <StrictMode>
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <RouterProvider router={router} />
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
     </ThemeProvider>
   </StrictMode>,
 );
