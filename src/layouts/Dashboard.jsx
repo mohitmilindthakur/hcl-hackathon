@@ -25,7 +25,7 @@ function SideNav({ onNavigate }) {
     <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100%" }}>
       <Box
         component={NavLink}
-        to="/benificiary"
+        to="/dashboard"
         onClick={onNavigate}
         sx={{
           display: "flex",

@@ -1,13 +1,19 @@
 export const navigation = [
-
-   {
-    to: "/Dashboard",
+  {
+    to: "/dashboard",
     label: "Dashboard",
     title: "Dashboard",
-    subtitle: "Overview of your account",
+    subtitle: "Overview of your accounts",
     icon: "home",
   },
-   {
+  {
+    to: "/transfer",
+    label: "Transfers",
+    title: "Money transfer",
+    subtitle: "Send money to a beneficiary",
+    icon: "transfers",
+  },
+  {
     to: "/benificiary",
     label: "Beneficiaries",
     title: "Beneficiaries",

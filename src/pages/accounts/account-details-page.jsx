@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -14,22 +15,52 @@ import {
   Typography,
 } from "@mui/material";
 import { Link, useParams } from "react-router";
-import { accounts, transactions } from "../../data/accounts";
-
-function formatTransactionDate(daysAgo) {
-  const date = new Date();
-  date.setDate(date.getDate() - daysAgo);
-
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-}
+import {
+  fetchDashboardSummary,
+  fetchDashboardTransactions,
+} from "../../services/dashboardApi";
+import { formatDate, formatInr } from "../../utils/format";
 
 export default function AccountDetailsPage() {
   const { accountId } = useParams();
-  const account = accounts.find((item) => item.id === accountId);
+  const [account, setAccount] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchDashboardSummary(),
+      fetchDashboardTransactions({ accountId, limit: 10 }),
+    ])
+      .then(([summary, activity]) => {
+        if (!active) return;
+        const match = (summary.accounts || []).find(
+          (item) => String(item.id) === String(accountId),
+        );
+        setAccount(match || null);
+        setTransactions(activity.transactions || []);
+        if (!match) setError("");
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
+
+  if (loading) {
+    return <Typography>Loading account…</Typography>;
+  }
+
+  if (error) {
+    return <Typography color="error">{error}</Typography>;
+  }
 
   if (!account) {
     return (
@@ -45,11 +76,11 @@ export default function AccountDetailsPage() {
   }
 
   const details = [
-    ["Account type", account.type],
-    ["Account number", account.number],
+    ["Account type", account.accountType],
+    ["Account number", account.maskedAccountNumber],
     ["IFSC", account.ifsc],
     ["Branch", account.branch],
-    ["Opened on", account.openedOn],
+    ["Opened on", formatDate(account.openedOn)],
   ];
 
   return (
@@ -82,15 +113,19 @@ export default function AccountDetailsPage() {
             sx={{ mb: 3 }}
           >
             <Box>
-              <Typography variant="h6">{account.name}</Typography>
+              <Typography variant="h6">{account.accountName}</Typography>
               <Typography variant="body2" color="text.secondary">
                 Available balance
               </Typography>
               <Typography variant="h5" color="primary">
-                {account.balance}
+                {formatInr(account.availableBalance)}
               </Typography>
             </Box>
-            <Chip label={account.status} color="success" size="small" />
+            <Chip
+              label={account.status}
+              color={account.status === "Active" ? "success" : "default"}
+              size="small"
+            />
           </Stack>
 
           <Box
@@ -105,7 +140,7 @@ export default function AccountDetailsPage() {
                 <Typography variant="caption" color="text.secondary">
                   {label}
                 </Typography>
-                <Typography>{value}</Typography>
+                <Typography>{value || "—"}</Typography>
               </Box>
             ))}
           </Box>
@@ -113,12 +148,7 @@ export default function AccountDetailsPage() {
       </Card>
 
       <Box component="section" aria-labelledby="transactions-heading">
-        <Typography
-          component="h3"
-          variant="h6"
-          id="transactions-heading"
-          sx={{ mb: 1.5 }}
-        >
+        <Typography component="h3" variant="h6" id="transactions-heading" sx={{ mb: 1.5 }}>
           Last 10 transactions
         </Typography>
         <TableContainer component={Card} variant="outlined">
@@ -133,15 +163,21 @@ export default function AccountDetailsPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {transactions.slice(0, 10).map((transaction) => (
-                <TableRow key={transaction.reference}>
-                  <TableCell>{formatTransactionDate(transaction.daysAgo)}</TableCell>
-                  <TableCell>{transaction.description}</TableCell>
-                  <TableCell>{transaction.reference}</TableCell>
-                  <TableCell>{transaction.type}</TableCell>
-                  <TableCell align="right">{transaction.amount}</TableCell>
+              {transactions.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5}>No transactions yet.</TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                transactions.map((transaction) => (
+                  <TableRow key={transaction.id}>
+                    <TableCell>{formatDate(transaction.transactionDate)}</TableCell>
+                    <TableCell>{transaction.description}</TableCell>
+                    <TableCell>{transaction.referenceNumber}</TableCell>
+                    <TableCell>{transaction.type}</TableCell>
+                    <TableCell align="right">{formatInr(transaction.amount)}</TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </TableContainer>

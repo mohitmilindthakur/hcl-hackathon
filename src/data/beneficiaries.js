@@ -9,14 +9,14 @@ export const initialBeneficiaries = [
   {
     id: "2",
     accountNumber: "209876543210",
-    bankName: "State Utility Bank",
+    bankName: "State Bank of India",
     ifsc: "UTLB0002211",
     transferLimit: "10000",
   },
   {
     id: "3",
     accountNumber: "778899001122",
-    bankName: "City Housing Bank",
+    bankName: "HDFC Bank",
     ifsc: "CITY0007788",
     transferLimit: "25000",
   },

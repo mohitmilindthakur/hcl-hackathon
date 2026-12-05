@@ -22,13 +22,10 @@ export default function AuthLayout() {
   return (
     <Box
       sx={{
-        minHeight: "100vh",
         display: "flex",
-        alignItems: "center",
         justifyContent: "center",
-        bgcolor: "#f5f7fb",
         px: 2,
-        py: 4,
+        py: { xs: 4, md: 8 },
       }}
     >
       <Outlet />

@@ -43,11 +43,8 @@ export function validateCustomerId(customerId = "") {
   if (!normalized) {
     return "Customer ID is required";
   }
-  if (!/^[A-Z0-9]+$/.test(normalized)) {
-    return "Customer ID must contain only letters and numbers";
-  }
-  if (normalized.length !== 12) {
-    return "Customer ID must be exactly 12 alphanumeric characters";
+  if (!CUSTOMER_ID_REGEX.test(normalized)) {
+    return "Enter a valid Customer ID";
   }
   return "";
 }

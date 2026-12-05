@@ -58,7 +58,7 @@ export function AuthProvider({ children }) {
 
     async function hydrateSession() {
       try {
-        const { user } = await fetchCurrentUser(stored.tokens.accessToken);
+        const { user } = await fetchCurrentUser();
         if (active) {
           saveSession({ user, tokens: stored.tokens });
         }

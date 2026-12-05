@@ -85,7 +85,7 @@ export default function LoginForm({
   return (
     <AuthCard
       title="Welcome back"
-      subtitle="Sign in with your 12-character Customer ID and password."
+      subtitle="Sign in with your Customer ID and password."
       footer={footer}
     >
       <Box component="form" onSubmit={handleSubmit} noValidate sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -102,7 +102,7 @@ export default function LoginForm({
           value={values.customerId}
           onChange={handleChange("customerId")}
           error={Boolean(fieldErrors.customerId)}
-          helperText={fieldErrors.customerId || "12 alphanumeric characters"}
+          helperText={fieldErrors.customerId || " "}
           disabled={submitting}
           slotProps={{
             htmlInput: {

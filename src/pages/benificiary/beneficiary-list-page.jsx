@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -12,22 +13,30 @@ import {
   Typography,
 } from "@mui/material";
 import { Link } from "react-router";
-import { useBeneficiaries } from "../../context/BeneficiaryContext";
-
-function maskAccount(accountNumber) {
-  return `•••• ${accountNumber.slice(-4)}`;
-}
-
-function formatLimit(value) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(Number(value));
-}
+import { fetchBeneficiaries } from "../../services/beneficiaryApi";
+import { formatInr, maskAccount } from "../../utils/format";
 
 export default function BeneficiaryListPage() {
-  const { beneficiaries } = useBeneficiaries();
+  const [beneficiaries, setBeneficiaries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetchBeneficiaries()
+      .then((data) => {
+        if (active) setBeneficiaries(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <Box>
@@ -39,7 +48,7 @@ export default function BeneficiaryListPage() {
         sx={{ mb: 2 }}
       >
         <Box>
-          <Typography component="h5" variant="h5">
+          <Typography component="h2" variant="h5">
             Your beneficiaries
           </Typography>
           <Typography variant="body2" color="text.secondary">
@@ -51,10 +60,17 @@ export default function BeneficiaryListPage() {
         </Button>
       </Stack>
 
+      {error ? (
+        <Typography color="error" sx={{ mb: 2 }}>
+          {error}
+        </Typography>
+      ) : null}
+
       <TableContainer component={Paper} variant="outlined">
         <Table aria-label="Beneficiaries">
           <TableHead>
             <TableRow>
+              <TableCell>Nickname</TableCell>
               <TableCell>Account</TableCell>
               <TableCell>Bank</TableCell>
               <TableCell>IFSC</TableCell>
@@ -63,21 +79,22 @@ export default function BeneficiaryListPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {beneficiaries.length === 0 ? (
+            {loading ? (
               <TableRow>
-                <TableCell colSpan={5}>No beneficiaries yet.</TableCell>
+                <TableCell colSpan={6}>Loading beneficiaries…</TableCell>
+              </TableRow>
+            ) : beneficiaries.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6}>No beneficiaries yet.</TableCell>
               </TableRow>
             ) : (
               beneficiaries.map((beneficiary) => (
                 <TableRow key={beneficiary.id}>
-                  <TableCell>
-                    {maskAccount(beneficiary.accountNumber)}
-                  </TableCell>
+                  <TableCell>{beneficiary.nickname}</TableCell>
+                  <TableCell>{maskAccount(beneficiary.accountNumber)}</TableCell>
                   <TableCell>{beneficiary.bankName}</TableCell>
                   <TableCell>{beneficiary.ifsc}</TableCell>
-                  <TableCell>
-                    {formatLimit(beneficiary.transferLimit)}
-                  </TableCell>
+                  <TableCell>{formatInr(beneficiary.transferLimit)}</TableCell>
                   <TableCell>
                     <Button
                       component={Link}
