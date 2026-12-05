@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import {
   Alert,
   Box,
@@ -21,7 +22,16 @@ import {
 } from "@mui/material";
 
 import TransactionHistory from "./components/TransactionHistory";
-import { transferApi } from "./services/transferApi";
+import {
+  cancelPendingTransfer,
+  clearFeedback,
+  fetchFundTransferData,
+  initiateTransferAndOtp,
+  resendTransferOtp,
+  resetTransferFlow,
+  setErrorMessage,
+  submitOtpAndTransfer,
+} from "./store/fundTransferSlice";
 import {
   TRANSFER_CONFIG,
   formatCountdown,
@@ -37,13 +47,6 @@ import {
   validateRemarks,
 } from "./utils/transferUtils";
 
-function createIdempotencyKey() {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return `IDEM-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 function SummaryRow({ label, value, bold = false, color }) {
   return (
     <Stack direction="row" justifyContent="space-between">
@@ -56,38 +59,31 @@ function SummaryRow({ label, value, bold = false, color }) {
 }
 
 export default function FundTransferPage() {
+  const dispatch = useDispatch();
+  const {
+    customer,
+    beneficiaries,
+    availableBalance: balance,
+    transactions,
+    stage,
+    transferId,
+    idempotencyKey,
+    otpSession,
+    result,
+    loading,
+    error,
+    infoMessage,
+  } = useSelector((state) => state.fundTransfer);
+
   const [activeTab, setActiveTab] = useState(0);
 
-  const [customer, setCustomer] = useState(null);
-  const [beneficiaries, setBeneficiaries] = useState([]);
-  const [balance, setBalance] = useState(0);
-  const [transactions, setTransactions] = useState([]);
-
-  // View stage: "FORM" | "OTP" | "CONFIRMATION"
-  const [stage, setStage] = useState("FORM");
+  // Controlled form inputs
   const [beneficiaryId, setBeneficiaryId] = useState("");
   const [amount, setAmount] = useState("");
   const [remarks, setRemarks] = useState("");
   const [otpMode, setOtpMode] = useState("EMAIL");
-
-  // Pending transfer & OTP state
-  const [transferId, setTransferId] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState("");
-  const [otpReference, setOtpReference] = useState("");
   const [otp, setOtp] = useState("");
-  const [demoOtp, setDemoOtp] = useState("");
-  const [otpExpiresAt, setOtpExpiresAt] = useState(0);
-  const [nextResendAt, setNextResendAt] = useState(0);
-  const [resendsRemaining, setResendsRemaining] = useState(
-    TRANSFER_CONFIG.MAX_OTP_RESENDS,
-  );
   const [nowMs, setNowMs] = useState(() => Date.now());
-
-  // Result & feedback state
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
-  const [infoMessage, setInfoMessage] = useState("");
-  const [loading, setLoading] = useState(false);
 
   const selectedBeneficiary = useMemo(
     () =>
@@ -98,91 +94,17 @@ export default function FundTransferPage() {
   );
 
   const resetForm = useCallback(() => {
-    setStage("FORM");
     setBeneficiaryId("");
     setAmount("");
     setRemarks("");
     setOtpMode("EMAIL");
-    setTransferId("");
-    setIdempotencyKey("");
-    setOtpReference("");
     setOtp("");
-    setDemoOtp("");
-    setOtpExpiresAt(0);
-    setNextResendAt(0);
-    setResendsRemaining(TRANSFER_CONFIG.MAX_OTP_RESENDS);
-    setResult(null);
-    setError("");
-    setInfoMessage("");
-  }, []);
-
-  const applyOtpMetadata = useCallback((otpRes) => {
-    setOtpReference(otpRes.otpReference);
-    setDemoOtp(otpRes.demoOtp || "");
-    setOtpExpiresAt(otpRes.expiresAt);
-    setNextResendAt(otpRes.nextResendAt);
-    setResendsRemaining(otpRes.resendsRemaining);
-    setNowMs(Date.now());
-    setOtp("");
-  }, []);
-
-  const fetchAccountSnapshot = useCallback(async () => {
-    const session = await transferApi.getSession();
-    if (!session.isLoggedIn || !session.customer) {
-      return {
-        customer: null,
-        beneficiaries: [],
-        availableBalance: 0,
-        transactions: [],
-      };
-    }
-
-    const [beneficiaryData, balanceData, txnData] = await Promise.all([
-      transferApi.getBeneficiaries(),
-      transferApi.getBalance(),
-      transferApi.getTransactions(),
-    ]);
-
-    return {
-      customer: session.customer,
-      beneficiaries: beneficiaryData.beneficiaries || [],
-      availableBalance: Number(balanceData.availableBalance || 0),
-      transactions: txnData.transactions || [],
-    };
-  }, []);
-
-  const applyAccountSnapshot = useCallback((snapshot) => {
-    setCustomer(snapshot.customer);
-    setBeneficiaries(snapshot.beneficiaries);
-    setBalance(snapshot.availableBalance);
-    setTransactions(snapshot.transactions);
-  }, []);
-
-  const loadAccountData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const snapshot = await fetchAccountSnapshot();
-      applyAccountSnapshot(snapshot);
-    } catch (err) {
-      setError(err.message || "Failed to load account details.");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchAccountSnapshot, applyAccountSnapshot]);
+    dispatch(resetTransferFlow());
+  }, [dispatch]);
 
   useEffect(() => {
-    let active = true;
-    fetchAccountSnapshot()
-      .then((snapshot) => {
-        if (active) applyAccountSnapshot(snapshot);
-      })
-      .catch((err) => {
-        if (active) setError(err.message || "Failed to load account details.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [fetchAccountSnapshot, applyAccountSnapshot]);
+    dispatch(fetchFundTransferData());
+  }, [dispatch]);
 
   // Countdown tick for OTP expiry & resend cooldown (FT10, FT14)
   useEffect(() => {
@@ -193,91 +115,80 @@ export default function FundTransferPage() {
     return () => clearInterval(interval);
   }, [stage]);
 
-  const otpSecondsLeft = Math.max(0, Math.ceil((otpExpiresAt - nowMs) / 1000));
+  const otpSecondsLeft = Math.max(
+    0,
+    Math.ceil((otpSession.expiresAt - nowMs) / 1000),
+  );
   const resendCooldownLeft = Math.max(
     0,
-    Math.ceil((nextResendAt - nowMs) / 1000),
+    Math.ceil((otpSession.nextResendAt - nowMs) / 1000),
   );
-  const isOtpExpired = stage === "OTP" && otpExpiresAt > 0 && otpSecondsLeft <= 0;
-
-  // Reusable async action wrapper
-  async function runAction(fn, fallbackMessage) {
-    try {
-      setLoading(true);
-      setError("");
-      setInfoMessage("");
-      return await fn();
-    } catch (err) {
-      setError(err.message || fallbackMessage);
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }
+  const isOtpExpired =
+    stage === "OTP" && otpSession.expiresAt > 0 && otpSecondsLeft <= 0;
 
   function validateTransferForm() {
     if (!customer) {
-      setError("Please sign in to proceed with a fund transfer.");
+      dispatch(setErrorMessage("Please sign in to proceed with a fund transfer."));
       return false;
     }
     if (!beneficiaryId || !selectedBeneficiary) {
-      setError("Please select a valid beneficiary.");
+      dispatch(setErrorMessage("Please select a valid beneficiary."));
       return false;
     }
     if (!isValidAccountNumber(selectedBeneficiary.accountNumber)) {
-      setError("Selected beneficiary has an invalid destination account number.");
+      dispatch(
+        setErrorMessage(
+          "Selected beneficiary has an invalid destination account number.",
+        ),
+      );
       return false;
     }
 
     const amountCheck = validateAmount(amount, balance);
     if (!amountCheck.valid) {
-      setError(amountCheck.error);
+      dispatch(setErrorMessage(amountCheck.error));
       return false;
     }
 
     const remarksCheck = validateRemarks(remarks);
     if (!remarksCheck.valid) {
-      setError(remarksCheck.error);
+      dispatch(setErrorMessage(remarksCheck.error));
       return false;
     }
 
     if (otpMode !== "SMS" && otpMode !== "EMAIL") {
-      setError("Please select SMS or Email as the OTP mode.");
+      dispatch(setErrorMessage("Please select SMS or Email as the OTP mode."));
       return false;
     }
 
-    setError("");
+    dispatch(clearFeedback());
     return true;
   }
 
   async function handleInitiateTransfer() {
     if (!validateTransferForm()) return;
 
-    await runAction(async () => {
-      const initiateRes = await transferApi.initiateTransfer({
+    const action = await dispatch(
+      initiateTransferAndOtp({
         beneficiaryId,
         amount: amount.trim(),
         remarks,
-      });
-
-      const otpRes = await transferApi.sendOTP({
-        transferId: initiateRes.transferId,
         otpMode,
-      });
+      }),
+    );
 
-      setTransferId(initiateRes.transferId);
-      setIdempotencyKey(createIdempotencyKey());
-      applyOtpMetadata(otpRes);
-      setStage("OTP");
-    }, "Unable to initiate fund transfer.");
+    if (initiateTransferAndOtp.fulfilled.match(action)) {
+      setOtp("");
+      setNowMs(Date.now());
+    }
   }
 
   async function handleResendOTP() {
-    await runAction(async () => {
-      const otpRes = await transferApi.resendOTP({ transferId, otpMode });
-      applyOtpMetadata(otpRes);
-      setInfoMessage("A new OTP has been sent.");
-    }, "Unable to resend OTP.");
+    const action = await dispatch(resendTransferOtp({ transferId, otpMode }));
+    if (resendTransferOtp.fulfilled.match(action)) {
+      setOtp("");
+      setNowMs(Date.now());
+    }
   }
 
   async function handleVerifyAndTransfer() {
@@ -285,42 +196,29 @@ export default function FundTransferPage() {
 
     const otpCheck = validateOtpFormat(otp);
     if (!otpCheck.valid) {
-      setError(otpCheck.error);
+      dispatch(setErrorMessage(otpCheck.error));
       return;
     }
 
-    await runAction(async () => {
-      const verification = await transferApi.validateOTP({
+    await dispatch(
+      submitOtpAndTransfer({
         transferId,
-        otpReference,
+        otpReference: otpSession.otpReference,
         otp: otpCheck.value,
-      });
-
-      if (!verification.success || verification.verificationStatus !== "VERIFIED") {
-        throw new Error("OTP verification failed.");
-      }
-
-      const executionRes = await transferApi.executeTransfer(
-        { transferId, otpReference },
         idempotencyKey,
-      );
-
-      if (!executionRes.success || executionRes.status !== "SUCCESS") {
-        throw new Error(executionRes.message || "Transfer could not be confirmed.");
-      }
-
-      setResult(executionRes);
-      setStage("CONFIRMATION");
-      await loadAccountData();
-    }, "Transfer failed.");
+      }),
+    );
   }
 
   async function handleCancelTransfer() {
-    await runAction(async () => {
-      await transferApi.cancelTransfer(transferId);
-      resetForm();
-      setInfoMessage("Pending transfer was cancelled.");
-    }, "Unable to cancel transfer.");
+    const action = await dispatch(cancelPendingTransfer(transferId));
+    if (cancelPendingTransfer.fulfilled.match(action)) {
+      setBeneficiaryId("");
+      setAmount("");
+      setRemarks("");
+      setOtpMode("EMAIL");
+      setOtp("");
+    }
   }
 
   return (
@@ -396,8 +294,7 @@ export default function FundTransferPage() {
                       value={beneficiaryId}
                       onChange={(e) => {
                         setBeneficiaryId(e.target.value);
-                        setError("");
-                        setInfoMessage("");
+                        dispatch(clearFeedback());
                       }}
                       sx={{ mb: 2 }}
                     >
@@ -413,7 +310,7 @@ export default function FundTransferPage() {
                     </TextField>
                   )}
 
-                  {selectedBeneficiary && (
+                  {/* {selectedBeneficiary && (
                     <Card variant="outlined" sx={{ mb: 2.5 }}>
                       <CardContent sx={{ py: 1.5, "&:last-child": { pb: 1.5 } }}>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={3}>
@@ -445,7 +342,7 @@ export default function FundTransferPage() {
                         </Stack>
                       </CardContent>
                     </Card>
-                  )}
+                  )} */}
 
                   <TextField
                     fullWidth
@@ -453,7 +350,7 @@ export default function FundTransferPage() {
                     value={amount}
                     onChange={(e) => {
                       setAmount(sanitizeAmountInput(e.target.value));
-                      setError("");
+                      dispatch(clearFeedback());
                     }}
                     placeholder="e.g. 1500.00"
                     helperText={`Available Balance: ${formatCurrency(balance)}`}
@@ -493,7 +390,7 @@ export default function FundTransferPage() {
                     value={otpMode}
                     onChange={(e) => {
                       setOtpMode(e.target.value);
-                      setError("");
+                      dispatch(clearFeedback());
                     }}
                   >
                     <FormControlLabel
@@ -555,10 +452,10 @@ export default function FundTransferPage() {
                     <strong>{selectedBeneficiary?.beneficiaryName}</strong>.
                   </Alert>
 
-                  {demoOtp && (
+                  {otpSession.demoOtp && (
                     <Alert severity="success" variant="outlined" sx={{ mb: 2 }}>
                       Simulated {otpMode} Inbox — Your OTP is{" "}
-                      <strong>{demoOtp}</strong>
+                      <strong>{otpSession.demoOtp}</strong>
                     </Alert>
                   )}
 
@@ -568,7 +465,7 @@ export default function FundTransferPage() {
                     value={otp}
                     onChange={(e) => {
                       setOtp(sanitizeDigits(e.target.value, TRANSFER_CONFIG.OTP_LENGTH));
-                      setError("");
+                      dispatch(clearFeedback());
                     }}
                     slotProps={{
                       htmlInput: { maxLength: 6, inputMode: "numeric" },
@@ -596,12 +493,12 @@ export default function FundTransferPage() {
                       disabled={
                         loading ||
                         resendCooldownLeft > 0 ||
-                        resendsRemaining <= 0
+                        otpSession.resendsRemaining <= 0
                       }
                     >
                       {resendCooldownLeft > 0
                         ? `Resend OTP (${resendCooldownLeft}s)`
-                        : `Resend OTP (${resendsRemaining} left)`}
+                        : `Resend OTP (${otpSession.resendsRemaining} left)`}
                     </Button>
 
                     <Button
@@ -690,7 +587,7 @@ export default function FundTransferPage() {
                 <Button
                   size="small"
                   variant="outlined"
-                  onClick={loadAccountData}
+                  onClick={() => dispatch(fetchFundTransferData())}
                   disabled={loading}
                 >
                   Refresh

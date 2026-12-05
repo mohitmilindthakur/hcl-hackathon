@@ -1,7 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ThemeProvider } from "@mui/material/styles";
-import CssBaseline from "@mui/material/CssBaseline";
+import { Provider } from "react-redux";
+import "./index.css";
+
+import store from "./store/index.js";
+
+// PAGES TODO: Use lazy loading
+import App from "./App.jsx";
+import AddBenificiaryPage from "./pages/benificiary/add-benificiary-page.jsx";
 import FundTransferPage from "./pages/fundtransfer/fundtransfer.jsx";
 import { createBrowserRouter, Navigate } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -54,11 +60,13 @@ const router = createBrowserRouter([
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
+    <Provider store={store}>
+      <ThemeProvider theme={theme}>
       <CssBaseline />
       <AuthProvider>
         <BeneficiaryProvider>
           <RouterProvider router={router} />
+    </Provider>
         </BeneficiaryProvider>
       </AuthProvider>
     </ThemeProvider>

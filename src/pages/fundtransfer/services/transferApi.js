@@ -12,7 +12,29 @@ import {
 
 export { TRANSFER_CONFIG };
 
-const STORAGE_KEY = "hcl_bank_fund_transfer_state_v2";
+// Replaceable API configuration:
+// When backend endpoints are ready, set USE_MOCK_API = false and configure API_BASE_URL.
+const API_CONFIG = {
+  USE_MOCK_API: true,
+  BASE_URL: "/api/v1/fund-transfer",
+};
+
+async function apiRequest(endpoint, { method = "GET", body, headers = {} } = {}) {
+  const response = await fetch(`${API_CONFIG.BASE_URL}${endpoint}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || `Request failed (${response.status})`);
+  }
+  return data;
+}
 
 function generateSixDigitOtp() {
   const array = new Uint32Array(1);
@@ -33,7 +55,7 @@ function delay(ms = 120) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function createInitialState() {
+function createInitialMockDb() {
   return {
     isLoggedIn: true,
     customer: {
@@ -83,53 +105,27 @@ function createInitialState() {
   };
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial = createInitialState();
-      saveState(initial);
-      return initial;
-    }
-    const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.customer || !Array.isArray(parsed.beneficiaries)) {
-      const initial = createInitialState();
-      saveState(initial);
-      return initial;
-    }
-    parsed.isLoggedIn = true;
-    return parsed;
-  } catch {
-    return createInitialState();
-  }
-}
+// In-memory mock store (no localStorage)
+let mockDb = createInitialMockDb();
 
-function saveState(state) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function requireLoggedInCustomer(state) {
-  if (!state.isLoggedIn || !state.customer) {
+function requireLoggedInCustomer(db) {
+  if (!db.isLoggedIn || !db.customer) {
     throw new Error("Customer is not logged in. Please sign in to continue.");
   }
-  return state.customer;
+  return db.customer;
 }
 
-function getAuthorizedTransfer(state, transferId) {
-  const customer = requireLoggedInCustomer(state);
-  const transfer = state.transfers[transferId];
+function getAuthorizedTransfer(db, transferId) {
+  const customer = requireLoggedInCustomer(db);
+  const transfer = db.transfers[transferId];
   if (!transfer || transfer.customerId !== customer.customerId) {
     throw new Error("Transfer request not found.");
   }
   return { customer, transfer };
 }
 
-function findValidBeneficiary(state, customer, beneficiaryId) {
-  const beneficiary = state.beneficiaries.find(
+function findValidBeneficiary(db, customer, beneficiaryId) {
+  const beneficiary = db.beneficiaries.find(
     (b) =>
       String(b.beneficiaryId) === String(beneficiaryId) &&
       b.customerId === customer.customerId,
@@ -164,7 +160,7 @@ function validateOtpTarget(customer, otpMode) {
   return destination;
 }
 
-function issueOtpForTransfer({ state, customer, transfer, otpMode, resendCount }) {
+function issueOtpForTransfer({ db, customer, transfer, otpMode, resendCount }) {
   const destination = validateOtpTarget(customer, otpMode);
   const now = Date.now();
   const code = generateSixDigitOtp();
@@ -172,7 +168,7 @@ function issueOtpForTransfer({ state, customer, transfer, otpMode, resendCount }
   const expiresAt = now + TRANSFER_CONFIG.OTP_EXPIRY_SECONDS * 1000;
   const nextResendAt = now + TRANSFER_CONFIG.OTP_RESEND_COOLDOWN_SECONDS * 1000;
 
-  state.otpRecords[otpReference] = {
+  db.otpRecords[otpReference] = {
     otpReference,
     transferId: transfer.transferId,
     customerId: customer.customerId,
@@ -192,7 +188,6 @@ function issueOtpForTransfer({ state, customer, transfer, otpMode, resendCount }
   transfer.status = "OTP_SENT";
   transfer.activeOtpReference = otpReference;
   transfer.otpVerified = false;
-  saveState(state);
 
   return {
     otpReference,
@@ -210,40 +205,44 @@ function issueOtpForTransfer({ state, customer, transfer, otpMode, resendCount }
 }
 
 export const transferApi = {
-  // FT01: Session info (single logged-in customer)
-  async getSession() {
-    await delay(50);
-    const state = loadState();
-    return {
-      isLoggedIn: Boolean(state.isLoggedIn),
-      customer: state.isLoggedIn ? state.customer : null,
-    };
+  // Helper for tests to reset in-memory state
+  resetMockState() {
+    mockDb = createInitialMockDb();
   },
 
-  async resetDemoData() {
+  // FT01: Session info
+  async getSession() {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/session");
+    }
     await delay(50);
-    const fresh = createInitialState();
-    saveState(fresh);
-    return fresh;
+    return {
+      isLoggedIn: Boolean(mockDb.isLoggedIn),
+      customer: mockDb.isLoggedIn ? { ...mockDb.customer } : null,
+    };
   },
 
   // FT01: View Beneficiaries
   async getBeneficiaries() {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/beneficiaries");
+    }
     await delay();
-    const state = loadState();
-    const customer = requireLoggedInCustomer(state);
+    const customer = requireLoggedInCustomer(mockDb);
     return {
-      beneficiaries: state.beneficiaries.filter(
-        (b) => b.customerId === customer.customerId,
-      ),
+      beneficiaries: mockDb.beneficiaries
+        .filter((b) => b.customerId === customer.customerId)
+        .map((b) => ({ ...b })),
     };
   },
 
   // FT06: Check Account Balance
   async getBalance() {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/balance");
+    }
     await delay();
-    const state = loadState();
-    const customer = requireLoggedInCustomer(state);
+    const customer = requireLoggedInCustomer(mockDb);
     return {
       accountNumber: customer.accountNumber,
       availableBalance: customer.availableBalance,
@@ -252,21 +251,29 @@ export const transferApi = {
 
   // FT22: View Transaction History
   async getTransactions() {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/transactions");
+    }
     await delay();
-    const state = loadState();
-    const customer = requireLoggedInCustomer(state);
-    const transactions = state.transactions
+    const customer = requireLoggedInCustomer(mockDb);
+    const transactions = mockDb.transactions
       .filter((t) => t.customerId === customer.customerId)
+      .map((t) => ({ ...t }))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return { transactions };
   },
 
   // FT02–FT06: Validate and initiate transfer
   async initiateTransfer({ beneficiaryId, amount, remarks }) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/transfers/initiate", {
+        method: "POST",
+        body: { beneficiaryId, amount, remarks },
+      });
+    }
     await delay();
-    const state = loadState();
-    const customer = requireLoggedInCustomer(state);
-    const beneficiary = findValidBeneficiary(state, customer, beneficiaryId);
+    const customer = requireLoggedInCustomer(mockDb);
+    const beneficiary = findValidBeneficiary(mockDb, customer, beneficiaryId);
 
     const amountCheck = validateAmount(amount, customer.availableBalance);
     if (!amountCheck.valid) {
@@ -279,7 +286,7 @@ export const transferApi = {
     }
 
     const transferId = generateId("TRF");
-    state.transfers[transferId] = {
+    mockDb.transfers[transferId] = {
       transferId,
       customerId: customer.customerId,
       beneficiaryId: beneficiary.beneficiaryId,
@@ -292,7 +299,6 @@ export const transferApi = {
       createdAt: new Date().toISOString(),
     };
 
-    saveState(state);
     return {
       transferId,
       status: "INITIATED",
@@ -303,9 +309,14 @@ export const transferApi = {
 
   // FT07–FT09: Generate and send OTP
   async sendOTP({ transferId, otpMode }) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/otp/send", {
+        method: "POST",
+        body: { transferId, otpMode },
+      });
+    }
     await delay();
-    const state = loadState();
-    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+    const { customer, transfer } = getAuthorizedTransfer(mockDb, transferId);
 
     if (transfer.status === "CANCELLED") {
       throw new Error("Cannot send OTP for a cancelled transfer.");
@@ -315,7 +326,7 @@ export const transferApi = {
     }
 
     return issueOtpForTransfer({
-      state,
+      db: mockDb,
       customer,
       transfer,
       otpMode,
@@ -325,9 +336,14 @@ export const transferApi = {
 
   // FT10: Resend OTP with cooldown & resend limit
   async resendOTP({ transferId, otpMode }) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/otp/resend", {
+        method: "POST",
+        body: { transferId, otpMode },
+      });
+    }
     await delay();
-    const state = loadState();
-    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+    const { customer, transfer } = getAuthorizedTransfer(mockDb, transferId);
 
     if (transfer.status === "CANCELLED") {
       throw new Error("Cannot resend OTP for a cancelled transfer.");
@@ -337,7 +353,7 @@ export const transferApi = {
     }
 
     const prevOtp = transfer.activeOtpReference
-      ? state.otpRecords[transfer.activeOtpReference]
+      ? mockDb.otpRecords[transfer.activeOtpReference]
       : null;
 
     const now = Date.now();
@@ -355,7 +371,7 @@ export const transferApi = {
     }
 
     return issueOtpForTransfer({
-      state,
+      db: mockDb,
       customer,
       transfer,
       otpMode,
@@ -363,23 +379,26 @@ export const transferApi = {
     });
   },
 
-  // Helper for expiring OTP (used in tests or expiry simulation)
+  // Helper for expiring OTP in unit tests
   async expireOTP(otpReference) {
-    const state = loadState();
-    const record = state.otpRecords[otpReference];
+    const record = mockDb.otpRecords[otpReference];
     if (record) {
       record.expiresAt = Date.now() - 1000;
       record.expired = true;
-      saveState(state);
     }
     return { expired: true };
   },
 
   // FT11–FT14: Validate OTP
   async validateOTP({ transferId, otpReference, otp }) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/otp/validate", {
+        method: "POST",
+        body: { transferId, otpReference, otp },
+      });
+    }
     await delay();
-    const state = loadState();
-    const { transfer } = getAuthorizedTransfer(state, transferId);
+    const { transfer } = getAuthorizedTransfer(mockDb, transferId);
 
     if (transfer.status === "CANCELLED") {
       throw new Error("This transfer has been cancelled.");
@@ -393,7 +412,7 @@ export const transferApi = {
       throw new Error(otpCheck.error);
     }
 
-    const record = state.otpRecords[otpReference];
+    const record = mockDb.otpRecords[otpReference];
     if (
       !record ||
       record.transferId !== transferId ||
@@ -404,7 +423,6 @@ export const transferApi = {
 
     if (record.expired || Date.now() > record.expiresAt) {
       record.expired = true;
-      saveState(state);
       throw new Error("OTP has expired. Please request a new OTP.");
     }
 
@@ -414,7 +432,6 @@ export const transferApi = {
 
     if (otpCheck.value !== record.code) {
       record.attempts += 1;
-      saveState(state);
       const remaining = TRANSFER_CONFIG.MAX_OTP_ATTEMPTS - record.attempts;
       if (remaining <= 0) {
         throw new Error(
@@ -429,7 +446,6 @@ export const transferApi = {
     record.verified = true;
     transfer.otpVerified = true;
     transfer.status = "OTP_VERIFIED";
-    saveState(state);
 
     return { success: true, verificationStatus: "VERIFIED" };
   },
@@ -439,14 +455,20 @@ export const transferApi = {
     { transferId, otpReference, simulateFailure = false },
     idempotencyKey,
   ) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest("/transfers/execute", {
+        method: "POST",
+        body: { transferId, otpReference },
+        headers: { "Idempotency-Key": idempotencyKey },
+      });
+    }
     await delay(180);
-    const state = loadState();
-    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+    const { customer, transfer } = getAuthorizedTransfer(mockDb, transferId);
 
     if (!idempotencyKey) {
       throw new Error("Idempotency key is required.");
     }
-    if (state.processedIdempotencyKeys[idempotencyKey]) {
+    if (mockDb.processedIdempotencyKeys[idempotencyKey]) {
       throw new Error(
         "Duplicate transfer prevented: this transfer request has already been processed.",
       );
@@ -460,7 +482,7 @@ export const transferApi = {
       );
     }
 
-    const otpRecord = state.otpRecords[otpReference];
+    const otpRecord = mockDb.otpRecords[otpReference];
     if (
       !transfer.otpVerified ||
       transfer.status !== "OTP_VERIFIED" ||
@@ -471,7 +493,7 @@ export const transferApi = {
     }
 
     const beneficiary = findValidBeneficiary(
-      state,
+      mockDb,
       customer,
       transfer.beneficiaryId,
     );
@@ -526,8 +548,8 @@ export const transferApi = {
         balanceAfter: customer.availableBalance,
       };
 
-      state.transactions.push(transactionRecord);
-      state.processedIdempotencyKeys[idempotencyKey] = {
+      mockDb.transactions.push(transactionRecord);
+      mockDb.processedIdempotencyKeys[idempotencyKey] = {
         transferId,
         transactionId,
         processedAt: timestamp,
@@ -536,7 +558,6 @@ export const transferApi = {
       transfer.executedAt = timestamp;
       transfer.transactionId = transactionId;
       transfer.referenceNumber = referenceNumber;
-      saveState(state);
 
       return {
         success: true,
@@ -559,16 +580,17 @@ export const transferApi = {
       beneficiary.balance = fromPaise(beneficiaryBeforePaise);
       transfer.status = "FAILED";
       transfer.failureReason = err.message;
-      saveState(state);
       throw err;
     }
   },
 
   // FT24: Cancel pending transfer
   async cancelTransfer(transferId) {
+    if (!API_CONFIG.USE_MOCK_API) {
+      return apiRequest(`/transfers/${transferId}/cancel`, { method: "POST" });
+    }
     await delay();
-    const state = loadState();
-    const { transfer } = getAuthorizedTransfer(state, transferId);
+    const { transfer } = getAuthorizedTransfer(mockDb, transferId);
 
     if (transfer.status === "EXECUTED") {
       throw new Error("Executed transfers cannot be cancelled.");
@@ -579,10 +601,12 @@ export const transferApi = {
 
     transfer.status = "CANCELLED";
     transfer.cancelledAt = new Date().toISOString();
-    if (transfer.activeOtpReference && state.otpRecords[transfer.activeOtpReference]) {
-      state.otpRecords[transfer.activeOtpReference].expired = true;
+    if (
+      transfer.activeOtpReference &&
+      mockDb.otpRecords[transfer.activeOtpReference]
+    ) {
+      mockDb.otpRecords[transfer.activeOtpReference].expired = true;
     }
-    saveState(state);
     return { cancelled: true, transferId, status: "CANCELLED" };
   },
 };
