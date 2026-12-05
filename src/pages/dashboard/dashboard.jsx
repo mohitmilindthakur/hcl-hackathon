@@ -22,7 +22,7 @@ import { useAuth } from "../../context/useAuth.js";
 import {
   fetchDashboardSummary,
   fetchPersonalizedContent,
-} from "../../services/authApi.js";
+} from "../../services/accountServicesAPI.js";
 
 function formatCurrency(value, currency = "INR") {
   return new Intl.NumberFormat("en-IN", {
