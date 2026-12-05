@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@mui/material/styles";
 import CssBaseline from "@mui/material/CssBaseline";
+import FundTransferPage from "./pages/fundtransfer/fundtransfer.jsx";
 import { createBrowserRouter, Navigate } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "./index.css";
@@ -37,6 +38,10 @@ const router = createBrowserRouter([
       {
         path: "/",
         element: <Navigate to="/dashboard" replace />,
+      },
+      {
+        path: "/transfer",
+        element: <FundTransferPage />,
       },
       { path: "/dashboard", element: <Dashboard /> },
       { path: "/benificiary", element: <BeneficiaryListPage /> },

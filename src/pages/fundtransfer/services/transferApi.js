@@ -1,0 +1,588 @@
+import {
+  TRANSFER_CONFIG,
+  fromPaise,
+  isValidAccountNumber,
+  isValidEmail,
+  isValidMobile,
+  toPaise,
+  validateAmount,
+  validateOtpFormat,
+  validateRemarks,
+} from "../utils/transferUtils.js";
+
+export { TRANSFER_CONFIG };
+
+const STORAGE_KEY = "hcl_bank_fund_transfer_state_v2";
+
+function generateSixDigitOtp() {
+  const array = new Uint32Array(1);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(array);
+    return String(100000 + (array[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function generateId(prefix) {
+  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const ts = Date.now().toString(36).toUpperCase();
+  return `${prefix}-${ts}-${rand}`;
+}
+
+function delay(ms = 120) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createInitialState() {
+  return {
+    isLoggedIn: true,
+    customer: {
+      customerId: "CUST-1001",
+      name: "Naveen Kumar",
+      accountNumber: "100100200301",
+      availableBalance: 75000.0,
+      mobile: "+919876543210",
+      email: "naveenkumar@gmail.com",
+    },
+    beneficiaries: [
+      {
+        beneficiaryId: "BEN-101",
+        customerId: "CUST-1001",
+        beneficiaryName: "Chowdeshwar",
+        accountNumber: "200450678901",
+        bankName: "State Bank of India",
+        ifscCode: "SBIN0001234",
+        balance: 18500.0,
+        status: "ACTIVE",
+      },
+      {
+        beneficiaryId: "BEN-102",
+        customerId: "CUST-1001",
+        beneficiaryName: "Sneha Iyer",
+        accountNumber: "300890123456",
+        bankName: "HDFC Bank",
+        ifscCode: "HDFC0000456",
+        balance: 32000.0,
+        status: "ACTIVE",
+      },
+      {
+        beneficiaryId: "BEN-103",
+        customerId: "CUST-1001",
+        beneficiaryName: "Vikram Patel",
+        accountNumber: "400112233445",
+        bankName: "ICICI Bank",
+        ifscCode: "ICIC0000789",
+        balance: 12000.0,
+        status: "ACTIVE",
+      },
+    ],
+    transfers: {},
+    otpRecords: {},
+    processedIdempotencyKeys: {},
+    transactions: [],
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const initial = createInitialState();
+      saveState(initial);
+      return initial;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.customer || !Array.isArray(parsed.beneficiaries)) {
+      const initial = createInitialState();
+      saveState(initial);
+      return initial;
+    }
+    parsed.isLoggedIn = true;
+    return parsed;
+  } catch {
+    return createInitialState();
+  }
+}
+
+function saveState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function requireLoggedInCustomer(state) {
+  if (!state.isLoggedIn || !state.customer) {
+    throw new Error("Customer is not logged in. Please sign in to continue.");
+  }
+  return state.customer;
+}
+
+function getAuthorizedTransfer(state, transferId) {
+  const customer = requireLoggedInCustomer(state);
+  const transfer = state.transfers[transferId];
+  if (!transfer || transfer.customerId !== customer.customerId) {
+    throw new Error("Transfer request not found.");
+  }
+  return { customer, transfer };
+}
+
+function findValidBeneficiary(state, customer, beneficiaryId) {
+  const beneficiary = state.beneficiaries.find(
+    (b) =>
+      String(b.beneficiaryId) === String(beneficiaryId) &&
+      b.customerId === customer.customerId,
+  );
+  if (!beneficiary) {
+    throw new Error("Selected beneficiary does not exist for your account.");
+  }
+  if (!isValidAccountNumber(beneficiary.accountNumber)) {
+    throw new Error("Beneficiary has an invalid destination account number.");
+  }
+  if (beneficiary.status && beneficiary.status !== "ACTIVE") {
+    throw new Error("Selected beneficiary account is inactive.");
+  }
+  return beneficiary;
+}
+
+function validateOtpTarget(customer, otpMode) {
+  if (otpMode !== "SMS" && otpMode !== "EMAIL") {
+    throw new Error("Please select SMS or Email as the OTP mode.");
+  }
+  const destination = otpMode === "SMS" ? customer.mobile : customer.email;
+  const valid =
+    otpMode === "SMS" ? isValidMobile(destination) : isValidEmail(destination);
+
+  if (!valid) {
+    throw new Error(
+      otpMode === "SMS"
+        ? "No valid registered mobile number found for SMS OTP."
+        : "No valid registered email address found for Email OTP.",
+    );
+  }
+  return destination;
+}
+
+function issueOtpForTransfer({ state, customer, transfer, otpMode, resendCount }) {
+  const destination = validateOtpTarget(customer, otpMode);
+  const now = Date.now();
+  const code = generateSixDigitOtp();
+  const otpReference = generateId("OTP");
+  const expiresAt = now + TRANSFER_CONFIG.OTP_EXPIRY_SECONDS * 1000;
+  const nextResendAt = now + TRANSFER_CONFIG.OTP_RESEND_COOLDOWN_SECONDS * 1000;
+
+  state.otpRecords[otpReference] = {
+    otpReference,
+    transferId: transfer.transferId,
+    customerId: customer.customerId,
+    otpMode,
+    destination,
+    code,
+    deliveryStatus: "SENT",
+    createdAt: now,
+    expiresAt,
+    nextResendAt,
+    resendCount,
+    attempts: 0,
+    verified: false,
+    expired: false,
+  };
+
+  transfer.status = "OTP_SENT";
+  transfer.activeOtpReference = otpReference;
+  transfer.otpVerified = false;
+  saveState(state);
+
+  return {
+    otpReference,
+    otpMode,
+    deliveryStatus: "SENT",
+    destination,
+    expiresAt,
+    nextResendAt,
+    resendsRemaining: Math.max(
+      0,
+      TRANSFER_CONFIG.MAX_OTP_RESENDS - resendCount,
+    ),
+    demoOtp: code,
+  };
+}
+
+export const transferApi = {
+  // FT01: Session info (single logged-in customer)
+  async getSession() {
+    await delay(50);
+    const state = loadState();
+    return {
+      isLoggedIn: Boolean(state.isLoggedIn),
+      customer: state.isLoggedIn ? state.customer : null,
+    };
+  },
+
+  async resetDemoData() {
+    await delay(50);
+    const fresh = createInitialState();
+    saveState(fresh);
+    return fresh;
+  },
+
+  // FT01: View Beneficiaries
+  async getBeneficiaries() {
+    await delay();
+    const state = loadState();
+    const customer = requireLoggedInCustomer(state);
+    return {
+      beneficiaries: state.beneficiaries.filter(
+        (b) => b.customerId === customer.customerId,
+      ),
+    };
+  },
+
+  // FT06: Check Account Balance
+  async getBalance() {
+    await delay();
+    const state = loadState();
+    const customer = requireLoggedInCustomer(state);
+    return {
+      accountNumber: customer.accountNumber,
+      availableBalance: customer.availableBalance,
+    };
+  },
+
+  // FT22: View Transaction History
+  async getTransactions() {
+    await delay();
+    const state = loadState();
+    const customer = requireLoggedInCustomer(state);
+    const transactions = state.transactions
+      .filter((t) => t.customerId === customer.customerId)
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    return { transactions };
+  },
+
+  // FT02–FT06: Validate and initiate transfer
+  async initiateTransfer({ beneficiaryId, amount, remarks }) {
+    await delay();
+    const state = loadState();
+    const customer = requireLoggedInCustomer(state);
+    const beneficiary = findValidBeneficiary(state, customer, beneficiaryId);
+
+    const amountCheck = validateAmount(amount, customer.availableBalance);
+    if (!amountCheck.valid) {
+      throw new Error(amountCheck.error);
+    }
+
+    const remarksCheck = validateRemarks(remarks);
+    if (!remarksCheck.valid) {
+      throw new Error(remarksCheck.error);
+    }
+
+    const transferId = generateId("TRF");
+    state.transfers[transferId] = {
+      transferId,
+      customerId: customer.customerId,
+      beneficiaryId: beneficiary.beneficiaryId,
+      beneficiaryName: beneficiary.beneficiaryName,
+      beneficiaryAccountNumber: beneficiary.accountNumber,
+      amount: amountCheck.numericAmount,
+      remarks: remarksCheck.value,
+      status: "INITIATED",
+      otpVerified: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    saveState(state);
+    return {
+      transferId,
+      status: "INITIATED",
+      beneficiaryName: beneficiary.beneficiaryName,
+      amount: amountCheck.numericAmount,
+    };
+  },
+
+  // FT07–FT09: Generate and send OTP
+  async sendOTP({ transferId, otpMode }) {
+    await delay();
+    const state = loadState();
+    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+
+    if (transfer.status === "CANCELLED") {
+      throw new Error("Cannot send OTP for a cancelled transfer.");
+    }
+    if (transfer.status === "EXECUTED") {
+      throw new Error("Transfer has already been executed.");
+    }
+
+    return issueOtpForTransfer({
+      state,
+      customer,
+      transfer,
+      otpMode,
+      resendCount: 0,
+    });
+  },
+
+  // FT10: Resend OTP with cooldown & resend limit
+  async resendOTP({ transferId, otpMode }) {
+    await delay();
+    const state = loadState();
+    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+
+    if (transfer.status === "CANCELLED") {
+      throw new Error("Cannot resend OTP for a cancelled transfer.");
+    }
+    if (transfer.status === "EXECUTED") {
+      throw new Error("Transfer has already been executed.");
+    }
+
+    const prevOtp = transfer.activeOtpReference
+      ? state.otpRecords[transfer.activeOtpReference]
+      : null;
+
+    const now = Date.now();
+    if (prevOtp) {
+      if (prevOtp.resendCount >= TRANSFER_CONFIG.MAX_OTP_RESENDS) {
+        throw new Error(
+          `Maximum OTP resend limit (${TRANSFER_CONFIG.MAX_OTP_RESENDS}) reached.`,
+        );
+      }
+      if (now < prevOtp.nextResendAt) {
+        const waitSeconds = Math.ceil((prevOtp.nextResendAt - now) / 1000);
+        throw new Error(`Please wait ${waitSeconds}s before resending OTP.`);
+      }
+      prevOtp.expired = true;
+    }
+
+    return issueOtpForTransfer({
+      state,
+      customer,
+      transfer,
+      otpMode,
+      resendCount: prevOtp ? prevOtp.resendCount + 1 : 1,
+    });
+  },
+
+  // Helper for expiring OTP (used in tests or expiry simulation)
+  async expireOTP(otpReference) {
+    const state = loadState();
+    const record = state.otpRecords[otpReference];
+    if (record) {
+      record.expiresAt = Date.now() - 1000;
+      record.expired = true;
+      saveState(state);
+    }
+    return { expired: true };
+  },
+
+  // FT11–FT14: Validate OTP
+  async validateOTP({ transferId, otpReference, otp }) {
+    await delay();
+    const state = loadState();
+    const { transfer } = getAuthorizedTransfer(state, transferId);
+
+    if (transfer.status === "CANCELLED") {
+      throw new Error("This transfer has been cancelled.");
+    }
+    if (transfer.status === "EXECUTED") {
+      throw new Error("This transfer has already been executed.");
+    }
+
+    const otpCheck = validateOtpFormat(otp);
+    if (!otpCheck.valid) {
+      throw new Error(otpCheck.error);
+    }
+
+    const record = state.otpRecords[otpReference];
+    if (
+      !record ||
+      record.transferId !== transferId ||
+      transfer.activeOtpReference !== otpReference
+    ) {
+      throw new Error("Invalid OTP session. Please request a new OTP.");
+    }
+
+    if (record.expired || Date.now() > record.expiresAt) {
+      record.expired = true;
+      saveState(state);
+      throw new Error("OTP has expired. Please request a new OTP.");
+    }
+
+    if (record.attempts >= TRANSFER_CONFIG.MAX_OTP_ATTEMPTS) {
+      throw new Error("Maximum OTP attempts exceeded. Please request a new OTP.");
+    }
+
+    if (otpCheck.value !== record.code) {
+      record.attempts += 1;
+      saveState(state);
+      const remaining = TRANSFER_CONFIG.MAX_OTP_ATTEMPTS - record.attempts;
+      if (remaining <= 0) {
+        throw new Error(
+          "Invalid OTP. Maximum attempts reached — please request a new OTP.",
+        );
+      }
+      throw new Error(
+        `Invalid OTP. Please check and try again (${remaining} attempt${remaining === 1 ? "" : "s"} remaining).`,
+      );
+    }
+
+    record.verified = true;
+    transfer.otpVerified = true;
+    transfer.status = "OTP_VERIFIED";
+    saveState(state);
+
+    return { success: true, verificationStatus: "VERIFIED" };
+  },
+
+  // FT15–FT21, FT23: Execute Fund Transfer atomically with rollback & idempotency
+  async executeTransfer(
+    { transferId, otpReference, simulateFailure = false },
+    idempotencyKey,
+  ) {
+    await delay(180);
+    const state = loadState();
+    const { customer, transfer } = getAuthorizedTransfer(state, transferId);
+
+    if (!idempotencyKey) {
+      throw new Error("Idempotency key is required.");
+    }
+    if (state.processedIdempotencyKeys[idempotencyKey]) {
+      throw new Error(
+        "Duplicate transfer prevented: this transfer request has already been processed.",
+      );
+    }
+    if (transfer.status === "CANCELLED") {
+      throw new Error("Cancelled transfers cannot be executed.");
+    }
+    if (transfer.status === "EXECUTED") {
+      throw new Error(
+        "Duplicate transfer prevented: this transfer has already been executed.",
+      );
+    }
+
+    const otpRecord = state.otpRecords[otpReference];
+    if (
+      !transfer.otpVerified ||
+      transfer.status !== "OTP_VERIFIED" ||
+      !otpRecord?.verified ||
+      transfer.activeOtpReference !== otpReference
+    ) {
+      throw new Error("Transfer cannot execute without verified OTP.");
+    }
+
+    const beneficiary = findValidBeneficiary(
+      state,
+      customer,
+      transfer.beneficiaryId,
+    );
+
+    const senderBeforePaise = toPaise(customer.availableBalance);
+    const beneficiaryBeforePaise = toPaise(beneficiary.balance ?? 0);
+    const amountPaise = toPaise(transfer.amount);
+
+    if (amountPaise <= 0 || senderBeforePaise < amountPaise) {
+      throw new Error("Insufficient sender balance to complete transfer.");
+    }
+
+    try {
+      // FT16: Debit sender account
+      customer.availableBalance = fromPaise(senderBeforePaise - amountPaise);
+
+      if (simulateFailure) {
+        throw new Error(
+          "Beneficiary bank gateway timed out during credit. Transaction rolled back.",
+        );
+      }
+
+      // FT17: Credit beneficiary account
+      beneficiary.balance = fromPaise(beneficiaryBeforePaise + amountPaise);
+
+      // FT18: Verify updated balances
+      if (
+        toPaise(customer.availableBalance) !== senderBeforePaise - amountPaise ||
+        toPaise(beneficiary.balance) !== beneficiaryBeforePaise + amountPaise
+      ) {
+        throw new Error("Balance verification mismatch. Rolling back transfer.");
+      }
+
+      // FT19: Save transaction
+      const transactionId = generateId("TXN");
+      const referenceNumber = generateId("REF");
+      const timestamp = new Date().toISOString();
+
+      const transactionRecord = {
+        transactionId,
+        referenceNumber,
+        transferId,
+        customerId: customer.customerId,
+        beneficiaryId: beneficiary.beneficiaryId,
+        beneficiaryName: beneficiary.beneficiaryName,
+        beneficiaryAccountNumber: beneficiary.accountNumber,
+        date: timestamp,
+        amount: transfer.amount,
+        type: "DEBIT",
+        remarks: transfer.remarks || "Fund Transfer",
+        status: "SUCCESS",
+        balanceAfter: customer.availableBalance,
+      };
+
+      state.transactions.push(transactionRecord);
+      state.processedIdempotencyKeys[idempotencyKey] = {
+        transferId,
+        transactionId,
+        processedAt: timestamp,
+      };
+      transfer.status = "EXECUTED";
+      transfer.executedAt = timestamp;
+      transfer.transactionId = transactionId;
+      transfer.referenceNumber = referenceNumber;
+      saveState(state);
+
+      return {
+        success: true,
+        status: "SUCCESS",
+        transactionId,
+        referenceNumber,
+        date: timestamp,
+        amount: transfer.amount,
+        type: "DEBIT",
+        remarks: transactionRecord.remarks,
+        beneficiaryName: beneficiary.beneficiaryName,
+        beneficiaryAccountNumber: beneficiary.accountNumber,
+        senderBalanceBefore: fromPaise(senderBeforePaise),
+        senderBalanceAfter: customer.availableBalance,
+        beneficiaryBalanceAfter: beneficiary.balance,
+      };
+    } catch (err) {
+      // FT21: Rollback balances on failure
+      customer.availableBalance = fromPaise(senderBeforePaise);
+      beneficiary.balance = fromPaise(beneficiaryBeforePaise);
+      transfer.status = "FAILED";
+      transfer.failureReason = err.message;
+      saveState(state);
+      throw err;
+    }
+  },
+
+  // FT24: Cancel pending transfer
+  async cancelTransfer(transferId) {
+    await delay();
+    const state = loadState();
+    const { transfer } = getAuthorizedTransfer(state, transferId);
+
+    if (transfer.status === "EXECUTED") {
+      throw new Error("Executed transfers cannot be cancelled.");
+    }
+    if (transfer.status === "CANCELLED") {
+      throw new Error("Transfer is already cancelled.");
+    }
+
+    transfer.status = "CANCELLED";
+    transfer.cancelledAt = new Date().toISOString();
+    if (transfer.activeOtpReference && state.otpRecords[transfer.activeOtpReference]) {
+      state.otpRecords[transfer.activeOtpReference].expired = true;
+    }
+    saveState(state);
+    return { cancelled: true, transferId, status: "CANCELLED" };
+  },
+};
