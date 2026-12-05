@@ -33,11 +33,7 @@ function SideNav({ onNavigate }) {
           pt: 2.75,
           pb: 2.25,
           textDecoration: "none",
-          color: "inherit",
-          "&:focus-visible": {
-            outline: "2px solid #C6A15B",
-            outlineOffset: -4,
-          },
+          color: "inherit"
         }}
       >
         <Box
@@ -100,12 +96,8 @@ function SideNav({ onNavigate }) {
         sx={{
           flex: 1,
           overflow: "auto",
-          px: 1.5,
-          "&::-webkit-scrollbar": { width: 8 },
-          "&::-webkit-scrollbar-thumb": {
-            backgroundColor: "rgba(255,255,255,0.16)",
-            borderRadius: 8,
-          },
+          px: 1.5
+
         }}
       >
         <List component="nav" aria-label="Primary" disablePadding>
@@ -169,8 +161,14 @@ function SideNav({ onNavigate }) {
 function Header({ showMenu, onMenu }) {
   const location = useLocation();
   const item = findNavItem(location.pathname);
-  const title = item?.title ?? "Beneficiaries";
-  const subtitle = item?.subtitle ?? "Accounts you pay often";
+  const isAccountDetails = location.pathname.startsWith("/accounts/");
+  const title =
+    item?.title ?? (isAccountDetails ? "Account details" : "Beneficiaries");
+  const subtitle =
+    item?.subtitle ??
+    (isAccountDetails
+      ? "Account overview and recent activity"
+      : "Accounts you pay often");
 
   const today = new Intl.DateTimeFormat("en-IN", {
     weekday: "short",
@@ -289,7 +287,10 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     const item = findNavItem(location.pathname);
-    document.title = item ? `${item.title} · HCL Bank` : "HCL Bank";
+    const title =
+      item?.title ??
+      (location.pathname.startsWith("/accounts/") ? "Account details" : null);
+    document.title = title ? `${title} · HCL Bank` : "HCL Bank";
     setMobileOpen(false);
   }, [location.pathname]);
 

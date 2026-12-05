@@ -1,0 +1,86 @@
+export const accounts = [
+  {
+    id: "savings-4821",
+    name: "Savings",
+    type: "Savings account",
+    number: "•••• 4821",
+    balance: "₹ 1,24,850.00",
+    status: "Active",
+    ifsc: "HCLB0004821",
+    branch: "Mumbai Central",
+    openedOn: "12 April 2021",
+  },
+];
+
+export const transactions = [
+  {
+    daysAgo: 0,
+    description: "Online grocery purchase",
+    reference: "TXN804210",
+    type: "Debit",
+    amount: "− ₹ 2,450.00",
+  },
+  {
+    daysAgo: 1,
+    description: "Salary credit",
+    reference: "TXN804198",
+    type: "Credit",
+    amount: "+ ₹ 68,000.00",
+  },
+  {
+    daysAgo: 2,
+    description: "Electricity bill",
+    reference: "TXN804173",
+    type: "Debit",
+    amount: "− ₹ 1,820.00",
+  },
+  {
+    daysAgo: 3,
+    description: "UPI transfer",
+    reference: "TXN804155",
+    type: "Debit",
+    amount: "− ₹ 750.00",
+  },
+  {
+    daysAgo: 4,
+    description: "Restaurant payment",
+    reference: "TXN804120",
+    type: "Debit",
+    amount: "− ₹ 1,240.00",
+  },
+  {
+    daysAgo: 5,
+    description: "Interest credit",
+    reference: "TXN804096",
+    type: "Credit",
+    amount: "+ ₹ 325.00",
+  },
+  {
+    daysAgo: 6,
+    description: "Mobile recharge",
+    reference: "TXN804074",
+    type: "Debit",
+    amount: "− ₹ 599.00",
+  },
+  {
+    daysAgo: 7,
+    description: "Pharmacy purchase",
+    reference: "TXN804051",
+    type: "Debit",
+    amount: "− ₹ 860.00",
+  },
+  {
+    daysAgo: 8,
+    description: "UPI transfer",
+    reference: "TXN804029",
+    type: "Debit",
+    amount: "− ₹ 1,500.00",
+  },
+  {
+    daysAgo: 9,
+    description: "Cashback credit",
+    reference: "TXN804004",
+    type: "Credit",
+    amount: "+ ₹ 120.00",
+  },
+];

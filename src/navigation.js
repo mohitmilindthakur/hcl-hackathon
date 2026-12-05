@@ -1,5 +1,13 @@
 export const navigation = [
-  {
+
+   {
+    to: "/dashboard",
+    label: "Dashboard",
+    title: "Dashboard",
+    subtitle: "Overview of your account",
+    icon: "home",
+  },
+   {
     to: "/benificiary",
     label: "Beneficiaries",
     title: "Beneficiaries",
