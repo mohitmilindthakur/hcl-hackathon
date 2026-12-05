@@ -17,5 +17,7 @@ export const navigation = [
 ];
 
 export function findNavItem(pathname) {
-  return navigation.find((item) => item.to === pathname);
+  return navigation.find(
+    (item) => pathname === item.to || pathname.startsWith(`${item.to}/`),
+  );
 }

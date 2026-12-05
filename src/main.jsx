@@ -12,7 +12,10 @@ import AuthLayout from "./layouts/AuthLayout.jsx";
 import DashboardLayout from "./layouts/Dashboard.jsx";
 import LoginPage from "./pages/auth/login-page.jsx";
 import RegisterPage from "./pages/auth/register-page.jsx";
+import { BeneficiaryProvider } from "./context/BeneficiaryContext.jsx";
 import AddBenificiaryPage from "./pages/benificiary/add-benificiary-page.jsx";
+import EditBenificiaryPage from "./pages/benificiary/edit-benificiary-page.jsx";
+import BeneficiaryListPage from "./pages/benificiary/beneficiary-list-page.jsx";
 import AccountDetailsPage from "./pages/accounts/account-details-page.jsx";
 import { Dashboard } from "./pages/dashboard/dashboard.jsx";
 
@@ -21,7 +24,6 @@ const router = createBrowserRouter([
     element: <AuthLayout />,
     children: [
       { path: "/dashboard",index: true, element: <Dashboard /> },
-      { path: "/benificiary", element: <AddBenificiaryPage /> },
       { path: "/accounts/:accountId", element: <AccountDetailsPage /> },
       {
         path: "/login",
@@ -44,10 +46,9 @@ const router = createBrowserRouter([
         path: "/",
         element: <Navigate to="/benificiary" replace />,
       },
-      {
-        path: "/benificiary",
-        element: <AddBenificiaryPage />,
-      },
+      { path: "/benificiary", element: <BeneficiaryListPage /> },
+      { path: "/benificiary/add", element: <AddBenificiaryPage /> },
+      { path: "/benificiary/:id/edit", element: <EditBenificiaryPage /> },
     ],
   },
 ]);
@@ -57,7 +58,9 @@ createRoot(document.getElementById("root")).render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <AuthProvider>
-        <RouterProvider router={router} />
+        <BeneficiaryProvider>
+          <RouterProvider router={router} />
+        </BeneficiaryProvider>
       </AuthProvider>
     </ThemeProvider>
   </StrictMode>,
