@@ -4,7 +4,7 @@ import RegisterForm from "../../components/auth/RegisterForm.jsx";
 export default function RegisterPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || "/benificiary";
+  const redirectTo = location.state?.from?.pathname || "/dashboard";
 
   return (
     <RegisterForm

@@ -4,7 +4,7 @@ import LoginForm from "../../components/auth/LoginForm.jsx";
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || "/benificiary";
+  const redirectTo = location.state?.from?.pathname || "/dashboard";
   const initialCustomerId = location.state?.customerId || "";
 
   return (

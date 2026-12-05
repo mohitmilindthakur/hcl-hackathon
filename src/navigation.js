@@ -1,7 +1,7 @@
 export const navigation = [
 
    {
-    to: "/dashboard",
+    to: "/Dashboard",
     label: "Dashboard",
     title: "Dashboard",
     subtitle: "Overview of your account",
