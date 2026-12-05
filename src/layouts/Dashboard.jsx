@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
   AppBar,
   Avatar,
   Box,
+  Button,
   Drawer,
   IconButton,
   List,
@@ -14,6 +15,7 @@ import {
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import Icon from "../components/Icon";
+import { useAuth } from "../context/useAuth.js";
 import { findNavItem, navigation } from "../navigation";
 
 const DRAWER_WIDTH = 260;
@@ -168,9 +170,16 @@ function SideNav({ onNavigate }) {
 
 function Header({ showMenu, onMenu }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const item = findNavItem(location.pathname);
   const title = item?.title ?? "Beneficiaries";
   const subtitle = item?.subtitle ?? "Accounts you pay often";
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
   const today = new Intl.DateTimeFormat("en-IN", {
     weekday: "short",
@@ -257,14 +266,14 @@ function Header({ showMenu, onMenu }) {
               <Typography
                 sx={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2 }}
               >
-                Primary account
+                {user?.name || "Primary account"}
               </Typography>
               <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-                Savings ••4821
+                {user?.customerId ? `ID: ${user.customerId}` : user?.email || "Savings ••4821"}
               </Typography>
             </Box>
             <Avatar
-              aria-label="Primary account"
+              aria-label={user?.name || "Primary account"}
               sx={{
                 bgcolor: "primary.main",
                 width: 38,
@@ -274,6 +283,14 @@ function Header({ showMenu, onMenu }) {
             >
               <Icon name="user" size={18} />
             </Avatar>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={handleLogout}
+              sx={{ ml: 0.5, borderColor: "divider", color: "text.primary" }}
+            >
+              Logout
+            </Button>
           </Box>
         </Box>
       </Toolbar>
