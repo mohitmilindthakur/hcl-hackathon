@@ -271,12 +271,15 @@ function Header({ showMenu, onMenu }) {
               </Typography>
             </Box>
             <Avatar
-              aria-label={user?.name || "Primary account"}
+              component={NavLink}
+              to="/profile"
+              aria-label={user?.name ? `${user.name}, open profile` : "Open profile"}
               sx={{
                 bgcolor: "primary.main",
                 width: 38,
                 height: 38,
                 color: "#F6F1E6",
+                textDecoration: "none",
               }}
             >
               <Icon name="user" size={18} />

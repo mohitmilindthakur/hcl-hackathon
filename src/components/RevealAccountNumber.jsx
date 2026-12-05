@@ -19,7 +19,7 @@ function EyeIcon({ open }) {
   );
 }
 
-export default function RevealAccountNumber({ value, masked }) {
+export default function RevealAccountNumber({ value, masked, label = "account number" }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -27,7 +27,7 @@ export default function RevealAccountNumber({ value, masked }) {
       {open ? value : masked}
       <IconButton
         size="small"
-        aria-label={open ? "Hide account number" : "Show account number"}
+        aria-label={open ? `Hide ${label}` : `Show ${label}`}
         onClick={() => setOpen((current) => !current)}
       >
         <EyeIcon open={open} />

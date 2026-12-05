@@ -20,6 +20,7 @@ import BeneficiaryListPage from "./pages/benificiary/beneficiary-list-page.jsx";
 import AccountDetailsPage from "./pages/accounts/account-details-page.jsx";
 import { Dashboard } from "./pages/dashboard/dashboard.jsx";
 import TransferPage from "./pages/transfer/transfer-page.jsx";
+import ProfilePage from "./pages/profile/profile-page.jsx";
 
 const router = createBrowserRouter([
   {
@@ -48,6 +49,7 @@ const router = createBrowserRouter([
       { path: "/benificiary/add", element: <AddBenificiaryPage /> },
       { path: "/benificiary/:id/edit", element: <EditBenificiaryPage /> },
       { path: "/accounts/:accountId", element: <AccountDetailsPage /> },
+      { path: "/profile", element: <ProfilePage /> },
     ],
   },
 ]);

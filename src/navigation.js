@@ -20,6 +20,13 @@ export const navigation = [
     subtitle: "Accounts you pay often",
     icon: "people",
   },
+  {
+    to: "/profile",
+    label: "Profile",
+    title: "Profile",
+    subtitle: "Your customer details",
+    icon: "user",
+  },
 ];
 
 export function findNavItem(pathname) {
