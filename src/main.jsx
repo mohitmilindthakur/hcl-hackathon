@@ -23,16 +23,8 @@ const router = createBrowserRouter([
   {
     element: <AuthLayout />,
     children: [
-      { path: "/dashboard",index: true, element: <Dashboard /> },
-      { path: "/accounts/:accountId", element: <AccountDetailsPage /> },
-      {
-        path: "/login",
-        element: <LoginPage />,
-      },
-      {
-        path: "/register",
-        element: <RegisterPage />,
-      },
+      { path: "/login", element: <LoginPage /> },
+      { path: "/register", element: <RegisterPage /> },
     ],
   },
   {
@@ -44,11 +36,13 @@ const router = createBrowserRouter([
     children: [
       {
         path: "/",
-        element: <Navigate to="/benificiary" replace />,
+        element: <Navigate to="/dashboard" replace />,
       },
+      { path: "/dashboard", element: <Dashboard /> },
       { path: "/benificiary", element: <BeneficiaryListPage /> },
       { path: "/benificiary/add", element: <AddBenificiaryPage /> },
       { path: "/benificiary/:id/edit", element: <EditBenificiaryPage /> },
+      { path: "/accounts/:accountId", element: <AccountDetailsPage /> },
     ],
   },
 ]);

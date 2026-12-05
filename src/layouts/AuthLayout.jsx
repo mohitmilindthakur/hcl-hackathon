@@ -9,7 +9,7 @@ import AuthLoadingView from "../components/auth/AuthLoadingView.jsx";
 export default function AuthLayout() {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || "/benificiary";
+  const redirectTo = location.state?.from?.pathname || "/dashboard";
 
   if (isLoading) {
     return <AuthLoadingView />;
